@@ -1,0 +1,736 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<title>Simulação QBFT — 6 Validadores</title>
+<style>
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif;
+    background: #0f1419;
+    color: #e6e6e6;
+    display: flex;
+    flex-direction: column;
+  }
+  header {
+    padding: 14px 24px;
+    background: #1a2027;
+    border-bottom: 1px solid #2a3441;
+    flex-shrink: 0;
+  }
+  h1 { margin: 0; font-size: 18px; font-weight: 600; }
+  h1 .sub {
+    font-weight: 400;
+    color: #8a96a8;
+    margin-left: 12px;
+    font-size: 13px;
+  }
+  .container {
+    display: grid;
+    grid-template-columns: 1fr 420px;
+    gap: 16px;
+    padding: 16px;
+    flex: 1;
+    min-height: 0;
+  }
+  .stage-wrap {
+    background: #161b22;
+    border: 1px solid #2a3441;
+    border-radius: 8px;
+    padding: 16px;
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+  }
+  .stage-header {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    margin-bottom: 10px;
+    padding-bottom: 10px;
+    border-bottom: 1px solid #2a3441;
+    flex-wrap: wrap;
+  }
+  .badge {
+    background: #2a3441;
+    padding: 4px 10px;
+    border-radius: 4px;
+    font-size: 12px;
+    font-weight: 600;
+  }
+  .badge.round { background: #1e3a5f; color: #82b6e8; }
+  .badge.quorum { background: #1e3f2a; color: #82e88a; }
+  .scenario-title { font-size: 14px; color: #e6e6e6; flex: 1; }
+  svg { width: 100%; flex: 1; display: block; min-height: 0; }
+  .log-panel {
+    background: #161b22;
+    border: 1px solid #2a3441;
+    border-radius: 8px;
+    padding: 14px;
+    overflow-y: auto;
+    font-size: 13px;
+    line-height: 1.55;
+  }
+  .log-step {
+    padding: 9px 11px;
+    margin-bottom: 6px;
+    border-left: 3px solid #2a3441;
+    background: #1a2027;
+    border-radius: 0 4px 4px 0;
+    opacity: 0.55;
+    transition: opacity 0.3s;
+  }
+  .log-step.current {
+    border-left-color: #82b6e8;
+    background: #1e3a5f33;
+    opacity: 1;
+  }
+  .log-step .phase {
+    font-size: 10px;
+    color: #8a96a8;
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+    margin-bottom: 3px;
+    font-weight: 600;
+  }
+  .log-step strong { color: #ffd866; }
+  .log-step em { color: #82b6e8; font-style: normal; }
+  .controls {
+    padding: 12px 20px;
+    background: #1a2027;
+    border-top: 1px solid #2a3441;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex-wrap: wrap;
+    flex-shrink: 0;
+  }
+  button {
+    background: #2a3441;
+    color: #e6e6e6;
+    border: 1px solid #3a4451;
+    padding: 8px 14px;
+    border-radius: 6px;
+    cursor: pointer;
+    font-size: 13px;
+    font-weight: 500;
+    font-family: inherit;
+  }
+  button:hover { background: #3a4451; }
+  button.primary { background: #1e3a5f; border-color: #2c5282; }
+  button.primary:hover { background: #2c5282; }
+  button.scenario.active {
+    background: #1e3a5f;
+    border-color: #82b6e8;
+    color: #cfe5ff;
+  }
+  button:disabled { opacity: 0.5; cursor: not-allowed; }
+  .speed-control { display: flex; align-items: center; gap: 6px; font-size: 12px; color: #8a96a8; }
+  .speed-control select {
+    background: #2a3441;
+    color: #e6e6e6;
+    border: 1px solid #3a4451;
+    border-radius: 4px;
+    padding: 4px 6px;
+    font-family: inherit;
+    font-size: 12px;
+  }
+  .legend {
+    position: absolute;
+    bottom: 14px;
+    left: 14px;
+    background: #1a2027dd;
+    border: 1px solid #2a3441;
+    border-radius: 6px;
+    padding: 6px 10px;
+    font-size: 11px;
+    display: flex;
+    gap: 12px;
+    flex-wrap: wrap;
+    max-width: calc(100% - 28px);
+  }
+  .legend-item { display: flex; align-items: center; gap: 5px; }
+  .legend-dot { width: 10px; height: 10px; border-radius: 50%; }
+
+  .v-circle { stroke-width: 3; transition: fill 0.4s, stroke 0.4s; }
+  .v-name { font-size: 14px; font-weight: 700; fill: #fff; text-anchor: middle; pointer-events: none; }
+  .v-state { font-size: 10.5px; fill: #c0c0c0; text-anchor: middle; pointer-events: none; }
+  .v-block { font-size: 11px; fill: #82e88a; text-anchor: middle; font-weight: 700; pointer-events: none; }
+  .v-block.fork { fill: #ff7a7a; }
+  .crown { font-size: 18px; text-anchor: middle; }
+  .pulse { animation: pulse 1.4s ease-out infinite; transform-origin: center; transform-box: fill-box; }
+  @keyframes pulse {
+    0% { opacity: 1; }
+    50% { opacity: 0.5; }
+    100% { opacity: 1; }
+  }
+</style>
+</head>
+<body>
+<header>
+  <h1>Simulação QBFT
+    <span class="sub">6 validadores · quórum = 4 (⌈2N/3⌉) · proposer rotaciona por round</span>
+  </h1>
+</header>
+
+<div class="container">
+  <div class="stage-wrap">
+    <div class="stage-header">
+      <span class="scenario-title" id="scenario-title">Cenário 1 — Caso feliz (Round 0 fecha)</span>
+      <span class="badge round">Round <span id="round-display">0</span></span>
+      <span class="badge quorum">Quórum = 4</span>
+    </div>
+    <svg id="stage" viewBox="0 0 700 520" preserveAspectRatio="xMidYMid meet"></svg>
+    <div class="legend">
+      <div class="legend-item"><span class="legend-dot" style="background:#4a9eff"></span>PROPOSAL</div>
+      <div class="legend-item"><span class="legend-dot" style="background:#52c41a"></span>PREPARE</div>
+      <div class="legend-item"><span class="legend-dot" style="background:#faad14"></span>COMMIT</div>
+      <div class="legend-item"><span class="legend-dot" style="background:#ff4d4f"></span>ROUND-CHANGE</div>
+      <div class="legend-item"><span class="legend-dot" style="background:#9254de"></span>PreparedCertificate</div>
+      <div class="legend-item">👑 proposer</div>
+    </div>
+  </div>
+
+  <div class="log-panel" id="log"></div>
+</div>
+
+<div class="controls">
+  <button class="scenario active" data-scenario="1">1 · Caso Feliz</button>
+  <button class="scenario" data-scenario="2">2 · Round-Change c/ PreparedCertificate</button>
+  <button class="scenario" data-scenario="3">3 · Sem PreparedCertificate → Fork</button>
+  <div style="flex:1"></div>
+  <button id="play-btn" class="primary">▶ Iniciar</button>
+  <button id="reset-btn">↻ Reset</button>
+  <div class="speed-control">
+    <span>Velocidade</span>
+    <select id="speed">
+      <option value="0.5">0.5x</option>
+      <option value="1" selected>1x</option>
+      <option value="1.5">1.5x</option>
+      <option value="2">2x</option>
+      <option value="3">3x</option>
+    </select>
+  </div>
+</div>
+
+<script>
+const N = 6;
+const QUORUM = Math.ceil(2 * N / 3);
+
+const svgNS = 'http://www.w3.org/2000/svg';
+const stage = document.getElementById('stage');
+const logPanel = document.getElementById('log');
+const playBtn = document.getElementById('play-btn');
+const resetBtn = document.getElementById('reset-btn');
+const speedSel = document.getElementById('speed');
+const roundDisp = document.getElementById('round-display');
+const scenarioTitle = document.getElementById('scenario-title');
+
+const CENTER = { x: 350, y: 240 };
+const RADIUS = 170;
+const positions = [];
+for (let i = 0; i < N; i++) {
+  const angle = (i * 2 * Math.PI / N) - Math.PI / 2;
+  positions.push({
+    x: CENTER.x + RADIUS * Math.cos(angle),
+    y: CENTER.y + RADIUS * Math.sin(angle),
+  });
+}
+
+const STATES = {
+  IDLE:      { fill: '#3a4451', stroke: '#5a6471', label: 'IDLE' },
+  PROPOSED:  { fill: '#1e3a5f', stroke: '#4a9eff', label: 'PROPOSAL recebido' },
+  PREPARED:  { fill: '#1e3f2a', stroke: '#52c41a', label: 'PREPARED' },
+  COMMITTED: { fill: '#3a2f1e', stroke: '#faad14', label: 'COMMIT enviado' },
+  IMPORTED:  { fill: '#0a4a1c', stroke: '#7ee886', label: 'IMPORTED ✓' },
+  TIMEOUT:   { fill: '#3a1e1e', stroke: '#ff4d4f', label: 'TIMEOUT' },
+  OFFLINE:   { fill: '#222',    stroke: '#666',    label: 'OFFLINE' },
+  FORKED:    { fill: '#5c1f1f', stroke: '#ff7a7a', label: 'IMPORTED ⚠' },
+};
+
+let validators = [];
+
+function initStage() {
+  stage.innerHTML = '';
+  validators = [];
+
+  for (let i = 0; i < N; i++) {
+    const g = document.createElementNS(svgNS, 'g');
+    g.setAttribute('id', 'v-' + i);
+
+    const circle = document.createElementNS(svgNS, 'circle');
+    circle.setAttribute('cx', positions[i].x);
+    circle.setAttribute('cy', positions[i].y);
+    circle.setAttribute('r', 36);
+    circle.setAttribute('class', 'v-circle');
+    circle.setAttribute('fill', STATES.IDLE.fill);
+    circle.setAttribute('stroke', STATES.IDLE.stroke);
+    g.appendChild(circle);
+
+    const name = document.createElementNS(svgNS, 'text');
+    name.setAttribute('x', positions[i].x);
+    name.setAttribute('y', positions[i].y + 1);
+    name.setAttribute('class', 'v-name');
+    name.textContent = 'V' + i;
+    g.appendChild(name);
+
+    const stateText = document.createElementNS(svgNS, 'text');
+    stateText.setAttribute('x', positions[i].x);
+    stateText.setAttribute('y', positions[i].y + 16);
+    stateText.setAttribute('class', 'v-state');
+    stateText.textContent = 'IDLE';
+    g.appendChild(stateText);
+
+    const block = document.createElementNS(svgNS, 'text');
+    block.setAttribute('x', positions[i].x);
+    block.setAttribute('y', positions[i].y + 62);
+    block.setAttribute('class', 'v-block');
+    block.textContent = '';
+    g.appendChild(block);
+
+    const crown = document.createElementNS(svgNS, 'text');
+    crown.setAttribute('x', positions[i].x);
+    crown.setAttribute('y', positions[i].y - 47);
+    crown.setAttribute('class', 'crown');
+    crown.textContent = '';
+    g.appendChild(crown);
+
+    stage.appendChild(g);
+    validators.push({ circle, stateText, block, crown });
+  }
+}
+
+function setState(i, key, customLabel) {
+  const s = STATES[key];
+  validators[i].circle.setAttribute('fill', s.fill);
+  validators[i].circle.setAttribute('stroke', s.stroke);
+  validators[i].stateText.textContent = customLabel || s.label;
+}
+function setStateAll(key, exclude = []) {
+  for (let i = 0; i < N; i++) {
+    if (!exclude.includes(i)) setState(i, key);
+  }
+}
+function setBlock(i, text, fork = false) {
+  validators[i].block.textContent = text || '';
+  validators[i].block.classList.toggle('fork', !!fork);
+}
+function setBlockAll(text, exclude = [], fork = false) {
+  for (let i = 0; i < N; i++) {
+    if (!exclude.includes(i)) setBlock(i, text, fork);
+  }
+}
+function setProposer(i) {
+  validators.forEach((v, idx) => v.crown.textContent = (idx === i) ? '👑' : '');
+}
+function setRound(r) { roundDisp.textContent = r; }
+
+let scenarioGen = 0;
+let isRunning = false;
+let isPaused = false;
+
+function getSpeed() { return parseFloat(speedSel.value); }
+function ms(d) { return d / getSpeed(); }
+
+async function wait(d, gen) {
+  const target = Date.now() + ms(d);
+  while (Date.now() < target) {
+    if (gen !== scenarioGen) throw new Error('aborted');
+    if (isPaused) {
+      while (isPaused) {
+        await new Promise(r => setTimeout(r, 50));
+        if (gen !== scenarioGen) throw new Error('aborted');
+      }
+    }
+    await new Promise(r => setTimeout(r, Math.min(40, Math.max(0, target - Date.now()))));
+  }
+}
+
+function sendMessage(from, to, color) {
+  const sp = positions[from];
+  const tp = positions[to];
+  const dot = document.createElementNS(svgNS, 'circle');
+  dot.setAttribute('cx', sp.x);
+  dot.setAttribute('cy', sp.y);
+  dot.setAttribute('r', 5);
+  dot.setAttribute('fill', color);
+  dot.setAttribute('opacity', '0.95');
+  stage.appendChild(dot);
+
+  const dur = 800 / getSpeed();
+  const anim = dot.animate(
+    [
+      { transform: 'translate(0px, 0px)' },
+      { transform: 'translate(' + (tp.x - sp.x) + 'px, ' + (tp.y - sp.y) + 'px)' },
+    ],
+    { duration: dur, easing: 'ease-out', fill: 'forwards' }
+  );
+  anim.onfinish = () => dot.remove();
+}
+
+function broadcast(from, recipients, color, stagger = 35) {
+  const gen = scenarioGen;
+  recipients.forEach((to, idx) => {
+    setTimeout(() => {
+      if (gen !== scenarioGen) return;
+      sendMessage(from, to, color);
+    }, ms(idx * stagger));
+  });
+}
+function allOthers(from, exclude = []) {
+  const arr = [];
+  for (let i = 0; i < N; i++) {
+    if (i !== from && !exclude.includes(i)) arr.push(i);
+  }
+  return arr;
+}
+
+function clearLog() { logPanel.innerHTML = ''; }
+function addStep(phase, html) {
+  logPanel.querySelectorAll('.log-step.current').forEach(el => el.classList.remove('current'));
+  const div = document.createElement('div');
+  div.className = 'log-step current';
+  div.innerHTML = '<div class="phase">' + phase + '</div>' + html;
+  logPanel.appendChild(div);
+  logPanel.scrollTop = logPanel.scrollHeight;
+}
+
+// =============== CENÁRIO 1: Caso Feliz ===============
+async function scenario1() {
+  const gen = scenarioGen;
+  const w = (d) => wait(d, gen);
+
+  setRound(0);
+  setProposer(0);
+  addStep('Round 0 · Setup',
+    'Início da sequence. <strong>V0</strong> é o proposer designado (rotação determinística por round). ' +
+    'Todos os 6 validadores estão IDLE aguardando uma proposta.');
+  await w(2200);
+
+  addStep('Fase 1 · PROPOSAL',
+    'V0 monta o bloco candidato <strong>H1</strong> (seleciona transações do pool, define timestamp) ' +
+    'e envia uma mensagem PROPOSAL(H1) para todos os validadores.');
+  broadcast(0, allOthers(0), '#4a9eff');
+  await w(1100);
+  for (let i = 0; i < N; i++) { setState(i, 'PROPOSED'); setBlock(i, 'H1'); }
+  await w(1400);
+
+  addStep('Fase 2 · PREPARE',
+    'Cada validador valida o bloco recebido e transmite <strong>PREPARE(H1)</strong> para todos os outros. ' +
+    'O hash H1 carregado no PREPARE é o validador dizendo "vi este bloco específico e o aceito".');
+  for (let i = 0; i < N; i++) broadcast(i, allOthers(i), '#52c41a');
+  await w(1800);
+
+  for (let i = 0; i < N; i++) setState(i, 'PREPARED');
+  addStep('Estado interno · PREPARED',
+    'Cada validador contou ' + N + ' PREPAREs para H1 — bem acima do quórum de <strong>' + QUORUM + '</strong>. ' +
+    'Todos atingem o estado interno <em>PREPARED</em>: "tenho prova de que uma maioria qualificada viu e aceitou H1".');
+  await w(2200);
+
+  addStep('Fase 3 · COMMIT',
+    'Cada validador emite <strong>COMMIT(H1)</strong> carregando uma assinatura sobre o bloco — é o compromisso final, ' +
+    '"este bloco vai entrar na cadeia".');
+  for (let i = 0; i < N; i++) {
+    setState(i, 'COMMITTED');
+    broadcast(i, allOthers(i), '#faad14');
+  }
+  await w(1800);
+
+  for (let i = 0; i < N; i++) setState(i, 'IMPORTED');
+  addStep('Finalização · IMPORT',
+    'Quórum de ' + QUORUM + ' COMMITs atingido em cada validador. <strong>Bloco H1 importado na cadeia local</strong> ' +
+    'de todos. Sequence finalizada — todos avançam para a próxima.');
+  await w(2500);
+
+  addStep('Conclusão',
+    'Round 0 fechou em uma única tentativa. É o caso normal — repete-se centenas de vezes nos logs saudáveis: ' +
+    '<em>proposal → 5-6 prepares → commit → 5-6 commits → import</em>, a cada ~4s.');
+}
+
+// =============== CENÁRIO 2: Round-Change com PreparedCertificate ===============
+async function scenario2() {
+  const gen = scenarioGen;
+  const w = (d) => wait(d, gen);
+
+  setRound(0);
+  setProposer(0);
+  addStep('Round 0 · Setup', '<strong>V0</strong> é o proposer. Bloco candidato: <strong>H1</strong>. Timer do round: 8s.');
+  await w(1800);
+
+  addStep('Fase 1 · PROPOSAL', 'V0 envia PROPOSAL(H1) a todos.');
+  broadcast(0, allOthers(0), '#4a9eff');
+  await w(1000);
+  for (let i = 0; i < N; i++) { setState(i, 'PROPOSED'); setBlock(i, 'H1'); }
+  await w(1200);
+
+  addStep('Fase 2 · PREPARE', 'Todos enviam PREPARE(H1). Quórum atingido.');
+  for (let i = 0; i < N; i++) broadcast(i, allOthers(i), '#52c41a');
+  await w(1700);
+  for (let i = 0; i < N; i++) setState(i, 'PREPARED');
+  await w(800);
+
+  addStep('Estado interno · PREPARED',
+    'Todos atingem PREPARED. <strong>É aqui que cada validador grava em memória o PreparedCertificate</strong>: ' +
+    'bloco H1 + a coleção de PREPAREs que provam o quórum. Esta evidência será usada se o round travar.');
+  await w(2500);
+
+  addStep('Falha · COMMITs perdidos',
+    'Uma instabilidade de rede faz com que <strong>os COMMITs não cheguem em quantidade suficiente</strong> a ' +
+    'nenhum validador. Alguns COMMITs trafegam, mas o quórum não é atingido em lugar nenhum. ' +
+    'O timer de 8s começa a contar...');
+  broadcast(0, [1, 2], '#faad14');
+  broadcast(2, [0], '#faad14');
+  broadcast(4, [5], '#faad14');
+  await w(2500);
+
+  for (let i = 0; i < N; i++) setState(i, 'TIMEOUT', 'TIMEOUT · guarda PC(H1)');
+  addStep('Round 0 · Timeout',
+    'Timer expira em todos. Cada validador dispara uma mensagem <strong>ROUND-CHANGE</strong> — e como tinha um ' +
+    'bloco PREPARED, anexa o <strong>PreparedCertificate(H1)</strong>. ' +
+    '<em>creating PreparedCertificate and notifying peers</em>.');
+  await w(1600);
+  for (let i = 0; i < N; i++) broadcast(i, allOthers(i), '#9254de');
+  await w(1500);
+
+  // ROUND 1
+  setRound(1);
+  setProposer(1);
+  for (let i = 0; i < N; i++) { setState(i, 'IDLE'); setBlock(i, ''); }
+  addStep('Round 1 · Setup',
+    '<strong>V1</strong> assume como novo proposer (rotação por round). Timer agora é 16s (dobrou — backoff exponencial). ' +
+    'V1 coleta os ROUND-CHANGEs, observa que vêm com PreparedCertificate(H1), e <em>é obrigado a repropor H1</em>. ' +
+    '<strong>Mas V1 está offline</strong> nesta hipótese — falha infraestrutural.');
+  setState(1, 'OFFLINE');
+  await w(3000);
+
+  addStep('Round 1 · Sem proposta',
+    'Nenhuma PROPOSAL chega. Timer de 16s expira sem atividade. Os outros disparam ROUND-CHANGE novamente, ' +
+    'reanexando o PreparedCertificate(H1) que continuam guardando.');
+  for (let i = 0; i < N; i++) {
+    if (i === 1) continue;
+    setState(i, 'TIMEOUT', 'TIMEOUT · guarda PC(H1)');
+  }
+  await w(1200);
+  for (let i = 0; i < N; i++) {
+    if (i === 1) continue;
+    broadcast(i, allOthers(i, [1]), '#9254de');
+  }
+  await w(1800);
+
+  // ROUND 2
+  setRound(2);
+  setProposer(2);
+  for (let i = 0; i < N; i++) {
+    if (i === 1) continue;
+    setState(i, 'IDLE'); setBlock(i, '');
+  }
+  addStep('Round 2 · Setup',
+    '<strong>V2</strong> assume como proposer. Timer agora 32s. V2 coleta os ROUND-CHANGEs e <em>verifica</em>: ' +
+    'há PreparedCertificate? Sim — bloco H1. Por regra do protocolo, <strong>V2 deve repropor exatamente H1</strong> ' +
+    '(mesmo hash, mesmas transações, mesmo timestamp). Sem liberdade para montar um bloco novo.');
+  await w(2800);
+
+  addStep('Fase 1 · PROPOSAL(H1) do PreparedCertificate',
+    'V2 envia PROPOSAL(H1) reaproveitando o bloco do certificado. Os validadores comparam o hash recebido com o do ' +
+    'PreparedCertificate guardado — bate. <em>Sending proposal from PreparedCertificate</em>.');
+  broadcast(2, allOthers(2, [1]), '#4a9eff');
+  await w(1100);
+  for (let i = 0; i < N; i++) {
+    if (i === 1) continue;
+    setState(i, 'PROPOSED'); setBlock(i, 'H1');
+  }
+  await w(1400);
+
+  addStep('Fase 2 · PREPARE', '5 validadores (V0, V2, V3, V4, V5) enviam PREPARE(H1). 5 ≥ ' + QUORUM + ' — quórum.');
+  for (let i = 0; i < N; i++) {
+    if (i === 1) continue;
+    broadcast(i, allOthers(i, [1]), '#52c41a');
+  }
+  await w(1700);
+  for (let i = 0; i < N; i++) {
+    if (i === 1) continue;
+    setState(i, 'PREPARED');
+  }
+  await w(1500);
+
+  addStep('Fase 3 · COMMIT', 'Os 5 enviam COMMIT(H1). Rede estável desta vez. Quórum de COMMITs atingido.');
+  for (let i = 0; i < N; i++) {
+    if (i === 1) continue;
+    setState(i, 'COMMITTED');
+    broadcast(i, allOthers(i, [1]), '#faad14');
+  }
+  await w(1700);
+  for (let i = 0; i < N; i++) {
+    if (i === 1) continue;
+    setState(i, 'IMPORTED'); setBlock(i, 'H1 ✓');
+  }
+  await w(2200);
+
+  addStep('Lição',
+    'Apesar de duas trocas de proposer e dois timeouts, <strong>o bloco finalizado tem o mesmo hash H1</strong> ' +
+    'que estava PREPARED no Round 0. O PreparedCertificate amarrou todos os rounds subsequentes a esse hash. ' +
+    'Sem essa amarra, V2 estaria livre para propor um bloco diferente — e é aí que entra o Cenário 3.');
+}
+
+// =============== CENÁRIO 3: Sem PreparedCertificate → Fork ===============
+async function scenario3() {
+  const gen = scenarioGen;
+  const w = (d) => wait(d, gen);
+
+  setRound(0);
+  setProposer(0);
+  addStep('Hipótese',
+    'Mesma topologia. Agora imagine uma versão do protocolo <strong>sem a obrigação do PreparedCertificate</strong> — ' +
+    'um round novo pode propor qualquer bloco, mesmo que o anterior tenha atingido PREPARED. ' +
+    'Vamos ver como isso quebra a safety.');
+  await w(2800);
+
+  addStep('Round 0 · Setup', '<strong>V0</strong> é proposer. Bloco candidato H1.');
+  await w(1300);
+
+  broadcast(0, allOthers(0), '#4a9eff');
+  await w(1000);
+  for (let i = 0; i < N; i++) { setState(i, 'PROPOSED'); setBlock(i, 'H1'); }
+  addStep('Fase 1 · PROPOSAL', 'V0 envia PROPOSAL(H1) a todos.');
+  await w(1500);
+
+  addStep('Fase 2 · PREPARE', 'Todos enviam PREPARE(H1). Quórum atingido.');
+  for (let i = 0; i < N; i++) broadcast(i, allOthers(i), '#52c41a');
+  await w(1700);
+  for (let i = 0; i < N; i++) setState(i, 'PREPARED');
+  await w(1300);
+
+  addStep('Fase 3 · COMMIT (rede assimétrica)',
+    'V0 broadcastia COMMIT(H1). Mas a rede tem um problema: <strong>apenas V0 consegue receber COMMITs ' +
+    'de múltiplos pares</strong> — as mensagens entre V1..V5 se perdem. ' +
+    'V0 acumula 4 COMMITs (próprio + V1 + V2 + V3) e atinge quórum primeiro.');
+  setState(0, 'COMMITTED');
+  broadcast(0, allOthers(0), '#faad14');
+  sendMessage(1, 0, '#faad14');
+  setTimeout(() => sendMessage(2, 0, '#faad14'), ms(80));
+  setTimeout(() => sendMessage(3, 0, '#faad14'), ms(160));
+  await w(1500);
+  setState(0, 'IMPORTED'); setBlock(0, 'H1 ✓');
+  addStep('V0 importa H1',
+    '<strong>V0 finalizou H1 e avançou para a próxima sequence</strong>. Os demais continuam aguardando — ' +
+    'cada um só viu 2 COMMITs (próprio + V0), abaixo do quórum.');
+  await w(2200);
+
+  for (let i = 1; i < N; i++) setState(i, 'TIMEOUT', 'TIMEOUT (sem PC)');
+  addStep('V1–V5 · Timeout',
+    'V1 a V5 estouram o timer. Disparam ROUND-CHANGE. <strong>Como nesta versão hipotética não há PreparedCertificate</strong>, ' +
+    'a mensagem não carrega nenhuma referência a H1. Os validadores não exigem que o próximo round o reproponha.');
+  await w(1500);
+  for (let i = 1; i < N; i++) broadcast(i, allOthers(i, [0]), '#ff4d4f');
+  await w(1500);
+
+  // ROUND 1
+  setRound(1);
+  setProposer(1);
+  for (let i = 1; i < N; i++) { setState(i, 'IDLE'); setBlock(i, ''); }
+  addStep('Round 1 · Setup',
+    '<strong>V1</strong> assume como proposer. Como não há PreparedCertificate, V1 está livre para montar um bloco do zero. ' +
+    'Seleciona transações com timestamp novo e produz <strong>H2 ≠ H1</strong>. ' +
+    'V0 já passou para a próxima sequence e ignora as mensagens deste round.');
+  await w(2800);
+
+  addStep('Fase 1 · PROPOSAL(H2)',
+    'V1 envia PROPOSAL(H2) para V2–V5. Como não guardam evidência de PREPARED anterior, aceitam normalmente.');
+  broadcast(1, [2, 3, 4, 5], '#4a9eff');
+  await w(1100);
+  for (let i = 1; i < N; i++) { setState(i, 'PROPOSED'); setBlock(i, 'H2'); }
+  await w(1300);
+
+  addStep('Fase 2 · PREPARE(H2)', 'V1–V5 enviam PREPARE(H2). 5 PREPAREs ≥ quórum.');
+  for (let i = 1; i < N; i++) broadcast(i, allOthers(i, [0]), '#52c41a');
+  await w(1700);
+  for (let i = 1; i < N; i++) setState(i, 'PREPARED');
+  await w(1300);
+
+  addStep('Fase 3 · COMMIT(H2)', 'V1–V5 enviam COMMIT(H2). Quórum atingido. Eles importam H2.');
+  for (let i = 1; i < N; i++) {
+    setState(i, 'COMMITTED');
+    broadcast(i, allOthers(i, [0]), '#faad14');
+  }
+  await w(1700);
+  for (let i = 1; i < N; i++) { setState(i, 'FORKED'); setBlock(i, 'H2 ⚠', true); }
+  await w(2000);
+
+  addStep('💥 FORK',
+    '<strong>Violação de safety</strong>. Na mesma sequence (mesma altura da cadeia):' +
+    '<br>· V0 tem <strong>H1</strong> importado.' +
+    '<br>· V1–V5 têm <strong>H2</strong> importado.' +
+    '<br><br>A cadeia bifurcou. Nenhum mecanismo do consenso reverte isso "in-band".' +
+    '<br><br>É <em>exatamente</em> por isso que o PreparedCertificate existe: forçar V1 a perceber que H1 ' +
+    'já tinha sido PREPARED e <strong>impedi-lo de propor um bloco diferente</strong> — restaurando a safety mesmo ' +
+    'em condições de falha "suja" como esta.');
+}
+
+const scenarios = { 1: scenario1, 2: scenario2, 3: scenario3 };
+let currentScenario = 1;
+
+function setScenario(n) {
+  currentScenario = n;
+  document.querySelectorAll('.scenario').forEach(b => {
+    b.classList.toggle('active', parseInt(b.dataset.scenario) === n);
+  });
+  const titles = {
+    1: 'Cenário 1 — Caso feliz (Round 0 fecha)',
+    2: 'Cenário 2 — Round 0 e 1 falham · Round 2 fecha via PreparedCertificate',
+    3: 'Cenário 3 — Sem PreparedCertificate → Fork de cadeia',
+  };
+  scenarioTitle.textContent = titles[n];
+  reset();
+}
+
+function reset() {
+  scenarioGen++;
+  isRunning = false;
+  isPaused = false;
+  playBtn.textContent = '▶ Iniciar';
+  initStage();
+  clearLog();
+  setRound(0);
+  const initialHints = {
+    1: 'Clique em ▶ Iniciar para ver o ciclo normal do QBFT: proposal → prepare → commit → import.',
+    2: 'Clique em ▶ Iniciar para ver dois rounds falhando e o terceiro fechando — com o bloco original sendo preservado pelo PreparedCertificate.',
+    3: 'Clique em ▶ Iniciar para ver o que acontece quando o protocolo não exige PreparedCertificate: dois blocos diferentes finalizados na mesma altura.',
+  };
+  addStep('Pronto', initialHints[currentScenario]);
+}
+
+async function play() {
+  if (isRunning) {
+    isPaused = !isPaused;
+    playBtn.textContent = isPaused ? '▶ Continuar' : '⏸ Pausar';
+    return;
+  }
+  reset();
+  await new Promise(r => setTimeout(r, 60));
+  const myGen = scenarioGen;
+  isRunning = true;
+  playBtn.textContent = '⏸ Pausar';
+  try {
+    await scenarios[currentScenario]();
+  } catch (e) {
+    if (e.message !== 'aborted') console.error(e);
+  }
+  if (myGen === scenarioGen) {
+    isRunning = false;
+    playBtn.textContent = '▶ Reiniciar';
+  }
+}
+
+document.querySelectorAll('.scenario').forEach(b => {
+  b.addEventListener('click', () => setScenario(parseInt(b.dataset.scenario)));
+});
+playBtn.addEventListener('click', play);
+resetBtn.addEventListener('click', reset);
+
+initStage();
+addStep('Pronto', 'Clique em ▶ Iniciar para ver o ciclo normal do QBFT: proposal → prepare → commit → import.');
+</script>
+</body>
+</html>
